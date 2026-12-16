@@ -981,6 +981,45 @@ def write_site(folder, S, pages, redirects, llms, favicon):
     (d / "favicon.svg").write_text(favicon, encoding="utf-8")
     print(f"{folder}: {len(pages)} pages")
 
+PAGES_BASE = "/barbares/domaines/apercu"   # GitHub Pages : https://vpourdesign.github.io/barbares/...
+
+def write_preview(folder):
+    """Copie d'aperçu pour GitHub Pages : chemins sous /barbares/..., liens en .html,
+    noindex, formulaire qui n'envoie rien (mène seulement à la page merci)."""
+    import re, shutil
+    src = OUT / folder
+    dst = OUT / "apercu" / folder
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("api", "vercel.json", "package.json", "robots.txt", "sitemap.xml"))
+    base = f"{PAGES_BASE}/{folder}/"
+    pages = {f.stem for f in dst.glob("*.html")} - {"index"}
+    def fix(m):
+        attr, path = m.group(1), m.group(2)
+        if path == "/" or path.startswith("/#"):
+            return f'{attr}="{base}{path[1:]}"'
+        head, sep, rest = re.match(r"/([^?#]*)([?#]?)(.*)", path).groups()
+        if head == "api/lead":
+            return f'{attr}="{base}merci.html"'
+        if head in pages:
+            return f'{attr}="{base}{head}.html{sep}{rest}"'
+        return f'{attr}="{base}{head}{sep}{rest}"'
+    for f in dst.glob("*.html"):
+        h = f.read_text(encoding="utf-8")
+        h = re.sub(r'(href|src|action)="(/[^"]*)"', fix, h)
+        h = re.sub(r'<meta name="robots" content="[^"]*">', '<meta name="robots" content="noindex, nofollow">', h)
+        h = h.replace('method="post"', 'method="get"')
+        f.write_text(h, encoding="utf-8")
+    js = dst / "assets" / "site.js"
+    j = js.read_text(encoding="utf-8")
+    j = j.replace("if(!window.fetch) return;\n      e.preventDefault();",
+                  f"e.preventDefault(); location.href='{base}merci.html'; return;")
+    assert f"{base}merci.html" in j, "remplacement du formulaire d'aperçu introuvable"
+    js.write_text(j, encoding="utf-8")
+    print(f"aperçu {folder}: https://vpourdesign.github.io{base}")
+
 if __name__ == "__main__":
     write_site("lusineacademiedebarbier.com", USINE_S, usine_pages(), REDIR_USINE, LLMS_USINE, FAVICON_USINE)
     write_site("mathieucourtemanche.com", MATH_S, math_pages(), REDIR_MATH, LLMS_MATH, FAVICON_MATH)
+    for f in ("lusineacademiedebarbier.com", "mathieucourtemanche.com"):
+        write_preview(f)
